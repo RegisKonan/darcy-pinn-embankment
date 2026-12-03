@@ -18,7 +18,7 @@ Examples
   python pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --obs-per-zone 3
   python pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --obs-per-zone 10 4 4   # per zone
   python pinn_inverse_torch_n.py --seeds 5 --adam 2000 --lbfgs 2000   # quick test
-  nohup caffeinate -i python -u pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --seeds 100 --obs-per-zone 6 --out ../results_n3_6-6-6_s100.json > ../log_n3_6-6-6_s100.txt 2>&1 &
+  nohup caffeinate -i python -u pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --seeds 100 --obs-per-zone 6 --out ../results/results_n3_6-6-6_s100.json > ../log_n3_6-6-6_s100.txt 2>&1 &
   tail -f ../log_n3_6-6-6_s100.txt
 """
 import argparse
@@ -56,7 +56,7 @@ def parse_args():
     p.add_argument("--seeds", type=int, default=20, help="number of runs (seeds 0..S-1)")
     p.add_argument("--adam", type=int, default=5000, help="Adam steps")
     p.add_argument("--lbfgs", type=int, default=5000, help="L-BFGS max iterations")
-    p.add_argument("--out", type=str, default="../results_pinn_torch_n.json")
+    p.add_argument("--out", type=str, default="../results/results_pinn_torch_n.json")
     a = p.parse_args()
     if len(a.lengths) != len(a.ks):
         p.error("--lengths and --ks must have the same number of values (n zones)")

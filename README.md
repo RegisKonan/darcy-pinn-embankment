@@ -35,7 +35,7 @@ The slope of the free surface jumps at each interface by the ratio of the permea
 | `code/pinn_inverse_torch.py` | Two-zone version (reproduced exactly by the n-zone code) |
 | `code/pinn_inverse.py` | First NumPy implementation with hand-derived gradients |
 | `code/fig3_and_baseline.py`, `code/fig3_torch.py` | Least-squares baseline and figure 3 |
-| `results_*.json` | Results of the experiments below (mean, std and every run) |
+| `results/` | Results of the experiments below (mean, std and every run) |
 
 ## Usage
 
@@ -45,7 +45,7 @@ cd code
 # two zones (default): L = 4 + 6 m, k = 2 and 0.5 m/day, 20 noise seeds
 python pinn_inverse_torch_n.py
 # three zones, 6 piezometers per zone, 100 seeds
-python pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --obs-per-zone 6 --seeds 100 --out ../results_n3_6-6-6_s100.json
+python pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --obs-per-zone 6 --seeds 100 --out ../results/results_n3_6-6-6_s100.json
 ```
 
 Main options: `--lengths`, `--ks`, `--h0`, `--hL`, `--n-obs` or `--obs-per-zone`, `--sigma`, `--hidden`, `--layers`, `--seeds`.

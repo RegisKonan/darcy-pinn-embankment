@@ -1,7 +1,7 @@
 """Figure 3 from the PyTorch PINN.
 
 Left : free surface reconstructed by the PyTorch PINN (seed 0) from noisy piezometers.
-Right: k1, k2 estimated over 20 runs (from ../results_pinn_torch.json, written by
+Right: k1, k2 estimated over 20 runs (from ../results/results_pinn_torch.json, written by
        pinn_inverse_torch.py) compared with the least-squares fit of h^2.
 
 Run pinn_inverse_torch.py first, then:  python fig3_torch.py
@@ -18,7 +18,7 @@ from analytic import surface_layered
 from pinn_inverse_torch import train, make_data, h0, hL, lengths, ks_true, Ltot, xi1, q_true
 
 # ---- PyTorch ensemble results
-res = json.load(open("../results_pinn_torch.json"))
+res = json.load(open("../results/results_pinn_torch.json"))
 k_p = np.array([[r["k1"], r["k2"]] for r in res["runs"]])
 
 # ---- least-squares baseline on h^2 (same data and seeds)

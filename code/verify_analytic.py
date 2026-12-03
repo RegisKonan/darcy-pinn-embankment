@@ -49,7 +49,7 @@ for td in thetas_deg:
                  "rel_err": abs(qa - qs) / qa, "q_essay_min": ess_lo, "q_essay_max": ess_hi})
 out["inclined"] = rows
 print(json.dumps(out, indent=1))
-json.dump(out, open("../results_analytic.json", "w"), indent=1)
+json.dump(out, open("../results/results_analytic.json", "w"), indent=1)
 
 # ---------------- figure 1: layered surface
 plt.rcParams.update({"font.size": 9, "figure.dpi": 200})

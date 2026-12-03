@@ -118,6 +118,6 @@ if __name__ == "__main__":
     summary = {"q_true": q_true, "k_true": ks_true,
                "k1_mean": k1.mean(), "k1_std": k1.std(ddof=1),
                "k2_mean": k2.mean(), "k2_std": k2.std(ddof=1), "runs": runs}
-    json.dump(summary, open("../results_pinn_torch.json", "w"), indent=1)
+    json.dump(summary, open("../results/results_pinn_torch.json", "w"), indent=1)
     print(f"k1 = {k1.mean():.3f} +/- {k1.std(ddof=1):.3f}   (true 2.0)")
     print(f"k2 = {k2.mean():.4f} +/- {k2.std(ddof=1):.4f}  (true 0.5)")

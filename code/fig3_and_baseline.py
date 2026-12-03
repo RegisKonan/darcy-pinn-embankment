@@ -20,12 +20,12 @@ for seed in range(20):
     s2 = np.sum((h[~m]**2 - hL**2) * (Ltot - x[~m])) / np.sum((Ltot - x[~m])**2)
     base.append((2 * q_true / s1, 2 * q_true / s2))
 base = np.array(base)
-pinn = json.load(open("../results_pinn.json"))
+pinn = json.load(open("../results/results_pinn.json"))
 k_p = np.array([[r["k1"], r["k2"]] for r in pinn["runs"]])
 summary = {"ls_k1_mean": base[:, 0].mean(), "ls_k1_std": base[:, 0].std(ddof=1),
            "ls_k2_mean": base[:, 1].mean(), "ls_k2_std": base[:, 1].std(ddof=1)}
 print(json.dumps(summary, indent=1))
-json.dump(summary, open("../results_baseline.json", "w"), indent=1)
+json.dump(summary, open("../results/results_baseline.json", "w"), indent=1)
 
 # --- figure 3
 k, res, nets, data = train(0)

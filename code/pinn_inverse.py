@@ -153,5 +153,5 @@ if __name__ == "__main__":
                "k1_rel_err_mean": abs(k1.mean() - 2.0) / 2.0,
                "k2_rel_err_mean": abs(k2.mean() - 0.5) / 0.5,
                "runs": results}
-    json.dump(summary, open("../results_pinn.json", "w"), indent=1)
+    json.dump(summary, open("../results/results_pinn.json", "w"), indent=1)
     print(json.dumps({k: v for k, v in summary.items() if k != "runs"}, indent=1))
