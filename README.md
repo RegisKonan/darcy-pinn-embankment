@@ -54,10 +54,12 @@ Main options: `--lengths`, `--ks`, `--h0`, `--hL`, `--n-obs` or `--obs-per-zone`
 
 Mean ± standard deviation of the identified permeabilities over the noise seeds (h0 = 6 m, hL = 1 m).
 
+Zone lengths: 10 m for one zone, 4 + 6 m for two zones, 3 + 4 + 3 m for three zones. Permeabilities in m/day; the three-zone cases all use k = (2, 0.5, 1). "8" means 8 piezometers evenly spaced between x = 0.5 m and 9.5 m (3 in zone 1 and 5 in zone 2 for the two-zone case); "6-6-6" means 6 per zone, evenly spaced inside each zone.
+
 | Case | Piezometers | σ (m) | Runs | k1 | k2 | k3 |
 |---|---|---|---|---|---|---|
 | 1 zone, k = 1 | 8 | 0.02 | 20 | 0.9996 ± 0.0007 | | |
-| 2 zones, k = (2, 0.5) | 8 | 0.02 | 20 | 1.984 ± 0.097 | 0.5005 ± 0.0039 | |
+| 2 zones, k = (2, 0.5) | 8 (3-5) | 0.02 | 20 | 1.984 ± 0.097 | 0.5005 ± 0.0039 | |
 | 3 zones, k = (2, 0.5, 1) | 6-6-6 | 0.01 | 20 | 2.004 ± 0.037 | 0.4998 ± 0.0021 | 1.0005 ± 0.0045 |
 | 3 zones | 6-6-6 | 0.02 | 100 | 2.007 ± 0.067 | 0.4998 ± 0.0040 | 0.9987 ± 0.0107 |
 | 3 zones | 10-4-4 | 0.02 | 100 | 2.015 ± 0.060 | 0.4995 ± 0.0037 | 0.9982 ± 0.0128 |
