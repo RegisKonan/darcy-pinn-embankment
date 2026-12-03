@@ -1,0 +1,228 @@
+"""Domain-decomposed PINN for the inverse problem with n zones in series.
+
+Generalisation of pinn_inverse_torch.py to any number of zones n >= 1:
+  - one small tanh network per zone for the free surface H(xi) = h/h0, xi = x/L
+  - n learnable log-conductivities log k_1, ..., log k_n
+  - loss = data misfit + Dupuit residual k_i H H' + q_hat in every zone
+           + upstream / downstream reservoir levels
+           + continuity of H at the n-1 interfaces
+Derivatives H' are obtained with torch.autograd.
+
+With the default arguments (n = 2, lengths 4 6, k = 2 0.5, 8 piezometers placed
+as in pinn_inverse_torch.py) the data are identical to the two-zone script for
+the same seeds, which gives a direct check of the generalisation.
+
+Examples
+  python pinn_inverse_torch_n.py                                   # two zones, as in the paper
+  python pinn_inverse_torch_n.py --lengths 10 --ks 1.0             # one zone (homogeneous)
+  python pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --obs-per-zone 3
+  python pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --obs-per-zone 10 4 4   # per zone
+  python pinn_inverse_torch_n.py --seeds 5 --adam 2000 --lbfgs 2000   # quick test
+  nohup caffeinate -i python -u pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --seeds 100 --obs-per-zone 6 --out ../results_n3_6-6-6_s100.json > ../log_n3_6-6-6_s100.txt 2>&1 &
+  tail -f ../log_n3_6-6-6_s100.txt
+"""
+import argparse
+import json
+
+import numpy as np
+import torch
+import torch.nn as nn
+
+from analytic import surface_layered, interface_heads
+
+torch.set_default_dtype(torch.float64)
+
+
+# ----------------------------------------------------------------- arguments
+def parse_args():
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--lengths", type=float, nargs="+", default=[4.0, 6.0],
+                   help="zone lengths L_1 ... L_n [m]; n = number of values")
+    p.add_argument("--ks", type=float, nargs="+", default=[2.0, 0.5],
+                   help="true conductivities k_1 ... k_n [m/day] used to make the data")
+    p.add_argument("--h0", type=float, default=6.0, help="upstream level [m]")
+    p.add_argument("--hL", type=float, default=1.0, help="downstream level [m]")
+    p.add_argument("--n-obs", type=int, default=8,
+                   help="total piezometers, evenly spaced on [0.5, L-0.5] (paper layout)")
+    p.add_argument("--obs-per-zone", type=int, nargs="+", default=None,
+                   help="piezometers inside each zone instead of the paper layout: "
+                        "one value = same number in every zone (e.g. 6), "
+                        "n values = number per zone (e.g. 10 4 4)")
+    p.add_argument("--sigma", type=float, default=0.02, help="noise std on h [m]")
+    p.add_argument("--hidden", type=int, default=16, help="hidden units per layer")
+    p.add_argument("--layers", type=int, default=1, help="hidden layers per subnetwork")
+    p.add_argument("--ncol", type=int, default=60, help="collocation points per zone")
+    p.add_argument("--seeds", type=int, default=20, help="number of runs (seeds 0..S-1)")
+    p.add_argument("--adam", type=int, default=5000, help="Adam steps")
+    p.add_argument("--lbfgs", type=int, default=5000, help="L-BFGS max iterations")
+    p.add_argument("--out", type=str, default="../results_pinn_torch_n.json")
+    a = p.parse_args()
+    if len(a.lengths) != len(a.ks):
+        p.error("--lengths and --ks must have the same number of values (n zones)")
+    if a.obs_per_zone is not None:
+        if len(a.obs_per_zone) == 1:
+            a.obs_per_zone = a.obs_per_zone * len(a.lengths)
+        elif len(a.obs_per_zone) != len(a.lengths):
+            p.error("--obs-per-zone takes one value or one value per zone (n values)")
+        if any(c < 0 for c in a.obs_per_zone):
+            p.error("--obs-per-zone values must be >= 0")
+    return a
+
+
+W_DATA, W_RES, W_BC, W_INT = 100.0, 1.0, 100.0, 100.0
+
+
+# ----------------------------------------------------------------- problem setup
+class Problem:
+    def __init__(self, a):
+        self.n = len(a.lengths)
+        self.lengths, self.ks_true = list(a.lengths), list(a.ks)
+        self.h0, self.hL = a.h0, a.hL
+        self.Ltot = sum(self.lengths)
+        _, q_true = interface_heads(self.h0, self.hL, self.lengths, self.ks_true)
+        self.q_true = float(q_true)
+        self.q_hat = self.q_true * self.Ltot / self.h0**2   # nondimensional (k_ref = 1 m/day)
+        # zone edges in xi = x / L: 0 = xi_0 < xi_1 < ... < xi_n = 1
+        self.edges = np.concatenate([[0.0], np.cumsum(self.lengths)]) / self.Ltot
+        self.a = a
+
+
+def zone_of(xi, edges):
+    """Index of the zone containing each xi (a point on an interface goes to the right zone,
+    as in pinn_inverse_torch.py)."""
+    z = np.searchsorted(edges, xi, side="right") - 1
+    return np.clip(z, 0, len(edges) - 2)
+
+
+def t(arr):
+    return torch.tensor(np.asarray(arr, dtype=float).tolist()).reshape(-1, 1)
+
+
+def make_data(P, rng):
+    a = P.a
+    if a.obs_per_zone is not None:
+        x_obs = np.concatenate([
+            np.linspace(P.edges[i] * P.Ltot, P.edges[i + 1] * P.Ltot, a.obs_per_zone[i] + 2)[1:-1]
+            for i in range(P.n)])
+    else:
+        x_obs = np.linspace(0.5, P.Ltot - 0.5, a.n_obs)
+    h_obs = (surface_layered(x_obs, P.h0, P.hL, P.lengths, P.ks_true)
+             + rng.normal(0, a.sigma, len(x_obs)))
+    xi, H = x_obs / P.Ltot, h_obs / P.h0
+    z = zone_of(xi, P.edges)
+    data = {"xi": [], "H": [], "xc": [], "x_obs": x_obs, "h_obs": h_obs,
+            "n_obs_zone": [int(np.sum(z == i)) for i in range(P.n)]}
+    for i in range(P.n):
+        m = z == i
+        data["xi"].append(t(xi[m]))
+        data["H"].append(t(H[m]))
+        data["xc"].append(t(np.linspace(P.edges[i], P.edges[i + 1], a.ncol)))
+    return data
+
+
+# ----------------------------------------------------------------- model
+def subnet(hidden, layers):
+    mods, width = [], 1
+    for _ in range(layers):
+        mods += [nn.Linear(width, hidden), nn.Tanh()]
+        width = hidden
+    mods.append(nn.Linear(width, 1))
+    return nn.Sequential(*mods)
+
+
+class ZonePINN(nn.Module):
+    def __init__(self, n, hidden, layers):
+        super().__init__()
+        self.nets = nn.ModuleList([subnet(hidden, layers) for _ in range(n)])
+        self.logk = nn.Parameter(torch.zeros(n))     # all k_i = 1 m/day at start
+
+    def H(self, z, x):
+        return self.nets[z](x)
+
+    def H_and_dH(self, z, x):
+        x = x.clone().requires_grad_(True)
+        H = self.nets[z](x)
+        dH = torch.autograd.grad(H, x, torch.ones_like(H), create_graph=True)[0]
+        return H, dH
+
+
+def loss_fn(model, data, P):
+    k = torch.exp(model.logk)
+    loss = 0.0
+    one = torch.ones(1, 1)
+    for z in range(P.n):
+        if len(data["xi"][z]):                                   # data misfit
+            loss = loss + W_DATA * torch.mean((model.H(z, data["xi"][z]) - data["H"][z]) ** 2)
+        H, dH = model.H_and_dH(z, data["xc"][z])                 # Dupuit residual
+        loss = loss + W_RES * torch.mean((k[z] * H * dH + P.q_hat) ** 2)
+    loss = loss + W_BC * (model.H(0, 0 * one) - 1.0).pow(2).sum()            # H(0) = 1
+    loss = loss + W_BC * (model.H(P.n - 1, one) - P.hL / P.h0).pow(2).sum()  # H(1) = hL/h0
+    for i in range(1, P.n):                                      # continuity at xi_i
+        xi_i = float(P.edges[i]) * one
+        loss = loss + W_INT * (model.H(i - 1, xi_i) - model.H(i, xi_i)).pow(2).sum()
+    return loss
+
+
+# ----------------------------------------------------------------- training
+def train(P, seed):
+    a = P.a
+    rng = np.random.default_rng(seed)
+    data = make_data(P, rng)
+    torch.manual_seed(seed)
+    model = ZonePINN(P.n, a.hidden, a.layers)
+
+    opt = torch.optim.Adam(model.parameters(), lr=1e-3)
+    for _ in range(a.adam):
+        opt.zero_grad()
+        loss = loss_fn(model, data, P)
+        loss.backward()
+        opt.step()
+
+    opt = torch.optim.LBFGS(model.parameters(), lr=1.0, max_iter=a.lbfgs,
+                            tolerance_grad=1e-12, tolerance_change=1e-15,
+                            history_size=50, line_search_fn="strong_wolfe")
+
+    def closure():
+        opt.zero_grad()
+        l = loss_fn(model, data, P)
+        l.backward()
+        return l
+    opt.step(closure)
+
+    final = loss_fn(model, data, P).item()
+    k = np.array(torch.exp(model.logk).detach().tolist())
+    return k, final, data
+
+
+if __name__ == "__main__":
+    a = parse_args()
+    P = Problem(a)
+    print(f"n = {P.n} zone(s), lengths = {P.lengths} m, k_true = {P.ks_true} m/day, "
+          f"q_true = {P.q_true:.4f} m^2/day")
+
+    runs = []
+    for seed in range(a.seeds):
+        k, final, data = train(P, seed)
+        if seed == 0:
+            print("piezometers per zone:", data["n_obs_zone"])
+            for i, c in enumerate(data["n_obs_zone"]):
+                if c == 0:
+                    print(f"  warning: no piezometer in zone {i + 1}; "
+                          f"k_{i + 1} is constrained only through the discharge")
+        runs.append({"seed": seed, "k": k.tolist(), "loss": final})
+        print(f"seed {seed:2d}  k = " + "  ".join(f"{v:.4f}" for v in k) + f"   loss = {final:.2e}")
+
+    K = np.array([r["k"] for r in runs])                     # shape (seeds, n)
+    mean = K.mean(axis=0)
+    std = K.std(axis=0, ddof=1) if len(runs) > 1 else np.zeros(P.n)
+    summary = {"n_zones": P.n, "lengths": P.lengths, "k_true": P.ks_true,
+               "q_true": P.q_true, "settings": vars(a),
+               "k_mean": mean.tolist(), "k_std": std.tolist(), "runs": runs}
+    with open(a.out, "w") as f:
+        json.dump(summary, f, indent=1)
+    for i in range(P.n):
+        rel = 100 * (mean[i] - P.ks_true[i]) / P.ks_true[i]
+        print(f"k_{i + 1} = {mean[i]:.4f} +/- {std[i]:.4f}  (true {P.ks_true[i]}, "
+              f"error {rel:+.2f}%)")
+    print(f"results written to {a.out}")
