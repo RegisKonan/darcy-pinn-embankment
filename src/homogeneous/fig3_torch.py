@@ -1,12 +1,16 @@
 """Figure 3 from the PyTorch PINN.
 
 Left : free surface reconstructed by the PyTorch PINN (seed 0) from noisy piezometers.
-Right: k1, k2 estimated over 20 runs (from ../results/results_pinn_torch.json, written by
+Right: k1, k2 estimated over 20 runs (from results/results_pinn_torch.json, written by
        pinn_inverse_torch.py) compared with the least-squares fit of h^2.
 
-Run pinn_inverse_torch.py first, then:  python fig3_torch.py
-Writes ../figures/fig3_pinn.pdf (overwrites the NumPy version used before).
+Run pinn_inverse_torch.py first, then:  python src/homogeneous/fig3_torch.py
+Writes figures/fig3_pinn.pdf (overwrites the NumPy version used before).
 """
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]            # repository root
+sys.path.insert(0, str(ROOT / "src" / "core"))        # shared modules (analytic, heterogeneous)
 import json
 import numpy as np
 import torch
@@ -18,7 +22,7 @@ from analytic import surface_layered
 from pinn_inverse_torch import train, make_data, h0, hL, lengths, ks_true, Ltot, xi1, q_true
 
 # ---- PyTorch ensemble results
-res = json.load(open("../results/results_pinn_torch.json"))
+res = json.load(open(ROOT / "results" / "results_pinn_torch.json"))
 k_p = np.array([[r["k1"], r["k2"]] for r in res["runs"]])
 
 # ---- least-squares baseline on h^2 (same data and seeds)
@@ -57,5 +61,5 @@ a2.scatter(base[:, 0], base[:, 1], s=12, marker="x", color="#e67e22", label="LS 
 a2.plot([2.0], [0.5], "*", ms=10, color="#c0392b", label="true")
 a2.set_xlabel("$k_1$ (m/day)"); a2.set_ylabel("$k_2$ (m/day)")
 a2.legend(frameon=False, fontsize=7)
-fig.tight_layout(); fig.savefig("../figures/fig3_pinn.pdf")
-print("written ../figures/fig3_pinn.pdf")
+fig.tight_layout(); fig.savefig(ROOT / "figures" / "fig3_pinn.pdf")
+print("written figures/fig3_pinn.pdf")

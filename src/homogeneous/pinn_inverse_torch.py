@@ -10,8 +10,12 @@ Derivatives H' are obtained with torch.autograd.
 Main implementation used for the results in the paper (20 runs):
 k1 = 1.984 +/- 0.097 m/day, k2 = 0.5005 +/- 0.0039 m/day (true 2.0 and 0.5).
 
-Usage:  python pinn_inverse_torch.py
+Usage:  python src/homogeneous/pinn_inverse_torch.py
 """
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]            # repository root
+sys.path.insert(0, str(ROOT / "src" / "core"))        # shared modules (analytic, heterogeneous)
 import json
 import numpy as np
 import torch
@@ -118,6 +122,6 @@ if __name__ == "__main__":
     summary = {"q_true": q_true, "k_true": ks_true,
                "k1_mean": k1.mean(), "k1_std": k1.std(ddof=1),
                "k2_mean": k2.mean(), "k2_std": k2.std(ddof=1), "runs": runs}
-    json.dump(summary, open("../results/results_pinn_torch.json", "w"), indent=1)
+    json.dump(summary, open(ROOT / "results" / "results_pinn_torch.json", "w"), indent=1)
     print(f"k1 = {k1.mean():.3f} +/- {k1.std(ddof=1):.3f}   (true 2.0)")
     print(f"k2 = {k2.mean():.4f} +/- {k2.std(ddof=1):.4f}  (true 0.5)")

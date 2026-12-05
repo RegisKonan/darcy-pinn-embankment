@@ -25,30 +25,38 @@ The slope of the free surface jumps at each interface by the ratio of the permea
 - Synthetic data: analytic solution + Gaussian noise of standard deviation σ on h; each run uses a different noise seed.
 - Baseline: linear least squares on h² (exact for this model).
 
-## Code
+## Repository structure
 
-| File | Content |
-|---|---|
-| `code/analytic.py` | Analytic solutions (zones in series, inclined bed) and Runge–Kutta shooting solvers |
-| `code/verify_analytic.py` | Numerical verification of the analytic solutions (figures 1 and 2) |
-| `code/pinn_inverse_torch_n.py` | **Main code**: PINN for n zones in PyTorch |
-| `code/pinn_inverse_torch.py` | Two-zone version (reproduced exactly by the n-zone code) |
-| `code/pinn_inverse.py` | First NumPy implementation with hand-derived gradients |
-| `code/fig3_and_baseline.py`, `code/fig3_torch.py` | Least-squares baseline and figure 3 |
-| `results/` | Results of the experiments below (mean, std and every run) |
+```
+src/
+  core/            shared modules and the main PINN
+    analytic.py              analytic Dupuit solutions and shooting solvers
+    heterogeneous.py         heterogeneous data generator, k(x) inside each zone
+    pinn_inverse_torch_n.py  MAIN CODE: PINN for n zones (PyTorch)
+  homogeneous/     first experiments, homogeneous zones (data from the same model)
+  heterogeneous/   least-squares baselines and model-error analysis on heterogeneous data
+  verification/    checks of the analytic solutions and of the data generator
+results/           JSON results of every experiment + SUMMARY.md
+figures/           figures (PDF)
+```
+
+Details on every script and option: [`src/README.md`](src/README.md). Summary of the results: [`results/SUMMARY.md`](results/SUMMARY.md).
 
 ## Usage
 
+All commands are run from the repository root (scripts find `results/` and `figures/` by themselves).
+
 ```bash
 pip install -r requirements.txt
-cd code
 # two zones (default): L = 4 + 6 m, k = 2 and 0.5 m/day, 20 noise seeds
-python pinn_inverse_torch_n.py
+python src/core/pinn_inverse_torch_n.py
 # three zones, 6 piezometers per zone, 100 seeds
-python pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --obs-per-zone 6 --seeds 100 --out ../results/results_n3_6-6-6_s100.json
+python src/core/pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --obs-per-zone 6 --seeds 100 --out results/results_n3_6-6-6_s100.json
+# heterogeneous data (no inverse crime)
+python src/core/pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --obs-per-zone 6 --sigma-logk 0.3 --out results/results_n3_het03.json
 ```
 
-Main options: `--lengths`, `--ks`, `--h0`, `--hL`, `--n-obs` or `--obs-per-zone`, `--sigma`, `--hidden`, `--layers`, `--seeds`.
+Main options: `--lengths`, `--ks`, `--h0`, `--hL`, `--n-obs` or `--obs-per-zone`, `--sigma`, `--sigma-logk`, `--corr-len`, `--field-seed`, `--w-res`, `--hidden`, `--layers`, `--seeds`.
 
 ## Results so far
 
@@ -72,13 +80,15 @@ Observations:
 - **How it is split between zones** is less certain: neighbouring zones are negatively correlated (about −0.7). The most permeable zone (lowest resistance) is the hardest to identify.
 - Moving piezometers towards zone 1 (10-4-4 instead of 6-6-6) does not change the precision significantly (bootstrap confidence intervals of the std ratios include 1).
 
+Results with heterogeneous zones (no inverse crime), the origin of the biases and the comparison with least squares over five permeability fields are summarised in [`results/SUMMARY.md`](results/SUMMARY.md).
+
 ## Limitations
 
-The data are generated with the same 1D Dupuit model used in the inversion ("inverse crime"), so these results are a verification of the method, not a validation.
+The results in the table above use data generated with the same 1D Dupuit model as the inversion ("inverse crime"): they verify the method. Heterogeneous data (section 2 of the summary) remove this inverse crime, but all data are still synthetic and 1D.
 
 ## Next steps
 
-- [ ] Data with permeability varying inside each zone, k(x), to test the PINN under model error (target: the equivalent harmonic-mean permeability).
+- [x] Data with permeability varying inside each zone, k(x), to test the PINN under model error (target: the equivalent harmonic-mean permeability).
 - [ ] Reference data from a 2D free-surface solver.
 - [ ] Uncertainty quantification: deep ensembles and MC dropout as baselines, then a Bayesian PINN with priors on log k.
 - [ ] Inclined bed.

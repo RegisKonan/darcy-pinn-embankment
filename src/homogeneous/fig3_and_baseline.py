@@ -1,4 +1,8 @@
 """Figure 3 (PINN reconstruction + estimates) and a least-squares baseline."""
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]            # repository root
+sys.path.insert(0, str(ROOT / "src" / "core"))        # shared modules (analytic, heterogeneous)
 import json
 import numpy as np
 import matplotlib
@@ -20,12 +24,12 @@ for seed in range(20):
     s2 = np.sum((h[~m]**2 - hL**2) * (Ltot - x[~m])) / np.sum((Ltot - x[~m])**2)
     base.append((2 * q_true / s1, 2 * q_true / s2))
 base = np.array(base)
-pinn = json.load(open("../results/results_pinn.json"))
+pinn = json.load(open(ROOT / "results" / "results_pinn.json"))
 k_p = np.array([[r["k1"], r["k2"]] for r in pinn["runs"]])
 summary = {"ls_k1_mean": base[:, 0].mean(), "ls_k1_std": base[:, 0].std(ddof=1),
            "ls_k2_mean": base[:, 1].mean(), "ls_k2_std": base[:, 1].std(ddof=1)}
 print(json.dumps(summary, indent=1))
-json.dump(summary, open("../results/results_baseline.json", "w"), indent=1)
+json.dump(summary, open(ROOT / "results" / "results_baseline.json", "w"), indent=1)
 
 # --- figure 3
 k, res, nets, data = train(0)
@@ -47,5 +51,5 @@ a2.scatter(base[:, 0], base[:, 1], s=12, marker="x", color="#e67e22", label="LS 
 a2.plot([2.0], [0.5], "*", ms=10, color="#c0392b", label="true")
 a2.set_xlabel("$k_1$ (m/day)"); a2.set_ylabel("$k_2$ (m/day)")
 a2.legend(frameon=False, fontsize=7)
-fig.tight_layout(); fig.savefig("../figures/fig3_pinn_numpy.pdf")  # NumPy check; the paper uses fig3_pinn.pdf (PyTorch)
+fig.tight_layout(); fig.savefig(ROOT / "figures" / "fig3_pinn_numpy.pdf")  # NumPy check; the paper uses fig3_pinn.pdf (PyTorch)
 print("seed0 k:", k)

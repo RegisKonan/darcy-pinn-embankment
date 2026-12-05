@@ -1,4 +1,8 @@
 """Verification of the corrected solutions and figures 1-2."""
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]            # repository root
+sys.path.insert(0, str(ROOT / "src" / "core"))        # shared modules (analytic, heterogeneous)
 import json
 import numpy as np
 import matplotlib
@@ -49,7 +53,7 @@ for td in thetas_deg:
                  "rel_err": abs(qa - qs) / qa, "q_essay_min": ess_lo, "q_essay_max": ess_hi})
 out["inclined"] = rows
 print(json.dumps(out, indent=1))
-json.dump(out, open("../results/results_analytic.json", "w"), indent=1)
+json.dump(out, open(ROOT / "results" / "results_analytic.json", "w"), indent=1)
 
 # ---------------- figure 1: layered surface
 plt.rcParams.update({"font.size": 9, "figure.dpi": 200})
@@ -65,7 +69,7 @@ ax.text(7, 0.4, "zone 2\n$k_2=0.5$ m/day", ha="center", fontsize=8)
 ax.set_xlabel("$x$ (m)"); ax.set_ylabel("$h(x)$ (m)")
 ax.set_xlim(0, 10); ax.set_ylim(0, 6.5)
 ax.legend(frameon=False, loc="upper right")
-fig.tight_layout(); fig.savefig("../figures/fig1_layered.pdf")
+fig.tight_layout(); fig.savefig(ROOT / "figures" / "fig1_layered.pdf")
 
 # ---------------- figure 2: inclined base discharge and profiles
 fig, (a1, a2) = plt.subplots(1, 2, figsize=(6.6, 2.7))
@@ -90,5 +94,5 @@ for t, col in zip([0, 10, 20, 30], ["#000000", "#1f4e79", "#2e86c1", "#85c1e9"])
     a2.plot(xx, hh, color=col, lw=1.4, label=f"$\\theta={t}^\\circ$")
 a2.set_xlabel("$x$ along the bed (m)"); a2.set_ylabel("$h(x)$ (m)")
 a2.legend(frameon=False, fontsize=7)
-fig.tight_layout(); fig.savefig("../figures/fig2_inclined.pdf")
+fig.tight_layout(); fig.savefig(ROOT / "figures" / "fig2_inclined.pdf")
 print("figures written")

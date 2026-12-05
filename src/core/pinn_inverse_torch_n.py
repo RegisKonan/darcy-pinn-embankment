@@ -13,14 +13,19 @@ as in pinn_inverse_torch.py) the data are identical to the two-zone script for
 the same seeds, which gives a direct check of the generalisation.
 
 Examples
-  python pinn_inverse_torch_n.py                                   # two zones, as in the paper
-  python pinn_inverse_torch_n.py --lengths 10 --ks 1.0             # one zone (homogeneous)
-  python pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --obs-per-zone 3
-  python pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --obs-per-zone 10 4 4   # per zone
-  python pinn_inverse_torch_n.py --seeds 5 --adam 2000 --lbfgs 2000   # quick test
-  nohup caffeinate -i python -u pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --seeds 100 --obs-per-zone 6 --out ../results/results_n3_6-6-6_s100.json > ../log_n3_6-6-6_s100.txt 2>&1 &
-  tail -f ../log_n3_6-6-6_s100.txt
+  python src/core/pinn_inverse_torch_n.py                                   # two zones, as in the paper
+  python src/core/pinn_inverse_torch_n.py --lengths 10 --ks 1.0             # one zone (homogeneous)
+  python src/core/pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --obs-per-zone 3
+  python src/core/pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --obs-per-zone 10 4 4   # per zone
+  python src/core/pinn_inverse_torch_n.py --seeds 5 --adam 2000 --lbfgs 2000   # quick test
+  python src/core/pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --obs-per-zone 6 --sigma-logk 0.3   # heterogeneous data
+  nohup caffeinate -i python -u src/core/pinn_inverse_torch_n.py --lengths 3 4 3 --ks 2 0.5 1 --seeds 100 --obs-per-zone 6 --out results/results_n3_6-6-6_s100.json > log_n3_6-6-6_s100.txt 2>&1 &
+  tail -f log_n3_6-6-6_s100.txt
 """
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]            # repository root
+sys.path.insert(0, str(ROOT / "src" / "core"))        # shared modules (analytic, heterogeneous)
 import argparse
 import json
 
@@ -29,6 +34,7 @@ import torch
 import torch.nn as nn
 
 from analytic import surface_layered, interface_heads
+from heterogeneous import HeterogeneousSite
 
 torch.set_default_dtype(torch.float64)
 
@@ -50,13 +56,23 @@ def parse_args():
                         "one value = same number in every zone (e.g. 6), "
                         "n values = number per zone (e.g. 10 4 4)")
     p.add_argument("--sigma", type=float, default=0.02, help="noise std on h [m]")
+    p.add_argument("--sigma-logk", type=float, default=0.0,
+                   help="std of log k inside each zone; 0 = homogeneous zones (data from the "
+                        "same model as the PINN), > 0 = heterogeneous data (no inverse crime)")
+    p.add_argument("--corr-len", type=float, default=0.5,
+                   help="correlation length of log k inside a zone [m] (heterogeneous data)")
+    p.add_argument("--field-seed", type=int, default=0,
+                   help="seed of the permeability field (fixed for all noise seeds)")
+    p.add_argument("--w-res", type=float, default=1.0,
+                   help="weight of the Dupuit residual in the loss (data, BC and interface "
+                        "terms keep weight 100)")
     p.add_argument("--hidden", type=int, default=16, help="hidden units per layer")
     p.add_argument("--layers", type=int, default=1, help="hidden layers per subnetwork")
     p.add_argument("--ncol", type=int, default=60, help="collocation points per zone")
     p.add_argument("--seeds", type=int, default=20, help="number of runs (seeds 0..S-1)")
     p.add_argument("--adam", type=int, default=5000, help="Adam steps")
     p.add_argument("--lbfgs", type=int, default=5000, help="L-BFGS max iterations")
-    p.add_argument("--out", type=str, default="../results/results_pinn_torch_n.json")
+    p.add_argument("--out", type=str, default=str(ROOT / "results" / "results_pinn_torch_n.json"))
     a = p.parse_args()
     if len(a.lengths) != len(a.ks):
         p.error("--lengths and --ks must have the same number of values (n zones)")
@@ -70,7 +86,7 @@ def parse_args():
     return a
 
 
-W_DATA, W_RES, W_BC, W_INT = 100.0, 1.0, 100.0, 100.0
+W_DATA, W_BC, W_INT = 100.0, 100.0, 100.0          # residual weight: --w-res (default 1)
 
 
 # ----------------------------------------------------------------- problem setup
@@ -80,8 +96,17 @@ class Problem:
         self.lengths, self.ks_true = list(a.lengths), list(a.ks)
         self.h0, self.hL = a.h0, a.hL
         self.Ltot = sum(self.lengths)
-        _, q_true = interface_heads(self.h0, self.hL, self.lengths, self.ks_true)
-        self.q_true = float(q_true)
+        if a.sigma_logk > 0:
+            # heterogeneous truth: k(x) varies inside each zone; target = harmonic mean k_eq
+            self.site = HeterogeneousSite(self.lengths, self.ks_true, self.h0, self.hL,
+                                          a.sigma_logk, a.corr_len, a.field_seed)
+            self.k_target = [float(v) for v in self.site.k_eq]
+            self.q_true = float(self.site.q)
+        else:
+            self.site = None
+            self.k_target = list(self.ks_true)
+            _, q_true = interface_heads(self.h0, self.hL, self.lengths, self.ks_true)
+            self.q_true = float(q_true)
         self.q_hat = self.q_true * self.Ltot / self.h0**2   # nondimensional (k_ref = 1 m/day)
         # zone edges in xi = x / L: 0 = xi_0 < xi_1 < ... < xi_n = 1
         self.edges = np.concatenate([[0.0], np.cumsum(self.lengths)]) / self.Ltot
@@ -107,8 +132,9 @@ def make_data(P, rng):
             for i in range(P.n)])
     else:
         x_obs = np.linspace(0.5, P.Ltot - 0.5, a.n_obs)
-    h_obs = (surface_layered(x_obs, P.h0, P.hL, P.lengths, P.ks_true)
-             + rng.normal(0, a.sigma, len(x_obs)))
+    h_true = (P.site.h(x_obs) if P.site is not None
+              else surface_layered(x_obs, P.h0, P.hL, P.lengths, P.ks_true))
+    h_obs = h_true + rng.normal(0, a.sigma, len(x_obs))
     xi, H = x_obs / P.Ltot, h_obs / P.h0
     z = zone_of(xi, P.edges)
     data = {"xi": [], "H": [], "xc": [], "x_obs": x_obs, "h_obs": h_obs,
@@ -155,7 +181,7 @@ def loss_fn(model, data, P):
         if len(data["xi"][z]):                                   # data misfit
             loss = loss + W_DATA * torch.mean((model.H(z, data["xi"][z]) - data["H"][z]) ** 2)
         H, dH = model.H_and_dH(z, data["xc"][z])                 # Dupuit residual
-        loss = loss + W_RES * torch.mean((k[z] * H * dH + P.q_hat) ** 2)
+        loss = loss + P.a.w_res * torch.mean((k[z] * H * dH + P.q_hat) ** 2)
     loss = loss + W_BC * (model.H(0, 0 * one) - 1.0).pow(2).sum()            # H(0) = 1
     loss = loss + W_BC * (model.H(P.n - 1, one) - P.hL / P.h0).pow(2).sum()  # H(1) = hL/h0
     for i in range(1, P.n):                                      # continuity at xi_i
@@ -200,6 +226,13 @@ if __name__ == "__main__":
     P = Problem(a)
     print(f"n = {P.n} zone(s), lengths = {P.lengths} m, k_true = {P.ks_true} m/day, "
           f"q_true = {P.q_true:.4f} m^2/day")
+    if a.w_res != 1.0:
+        print(f"residual weight w_res = {a.w_res}")
+    if P.site is not None:
+        print(f"heterogeneous data: sigma_logk = {a.sigma_logk}, corr_len = {a.corr_len} m, "
+              f"field seed = {a.field_seed}")
+        print("target k_eq (harmonic mean per zone) = "
+              + "  ".join(f"{v:.4f}" for v in P.k_target))
 
     runs = []
     for seed in range(a.seeds):
@@ -217,12 +250,16 @@ if __name__ == "__main__":
     mean = K.mean(axis=0)
     std = K.std(axis=0, ddof=1) if len(runs) > 1 else np.zeros(P.n)
     summary = {"n_zones": P.n, "lengths": P.lengths, "k_true": P.ks_true,
-               "q_true": P.q_true, "settings": vars(a),
+               "k_target": P.k_target, "q_true": P.q_true, "settings": vars(a),
                "k_mean": mean.tolist(), "k_std": std.tolist(), "runs": runs}
     with open(a.out, "w") as f:
         json.dump(summary, f, indent=1)
     for i in range(P.n):
-        rel = 100 * (mean[i] - P.ks_true[i]) / P.ks_true[i]
-        print(f"k_{i + 1} = {mean[i]:.4f} +/- {std[i]:.4f}  (true {P.ks_true[i]}, "
+        rel = 100 * (mean[i] - P.k_target[i]) / P.k_target[i]
+        print(f"k_{i + 1} = {mean[i]:.4f} +/- {std[i]:.4f}  (target {P.k_target[i]:.4f}, "
               f"error {rel:+.2f}%)")
+    R = (np.array(P.lengths) / K).sum(axis=1)                 # total resistance per run
+    R_t = float(np.sum(np.array(P.lengths) / np.array(P.k_target)))
+    print(f"total resistance sum L_i/k_i = {R.mean():.4f} +/- {R.std(ddof=1) if len(R) > 1 else 0:.4f}"
+          f"  (target {R_t:.4f}, error {100 * (R.mean() / R_t - 1):+.2f}%)")
     print(f"results written to {a.out}")

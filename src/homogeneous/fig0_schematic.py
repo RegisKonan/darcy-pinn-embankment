@@ -2,8 +2,12 @@
 
 (a) zoned embankment on a horizontal impermeable bed
 (b) homogeneous embankment on an impermeable bed inclined at theta
-Writes ../figures/fig0_schematic.pdf
+Writes figures/fig0_schematic.pdf
 """
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]            # repository root
+sys.path.insert(0, str(ROOT / "src" / "core"))        # shared modules (analytic, heterogeneous)
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
@@ -116,8 +120,8 @@ b.text(-1.4, 8.4, "(b)", fontweight="bold")
 b.set_xlim(-1.6, L * c + Hn * sn + 0.9); b.set_ylim(-L * sn - 1.2, 8.6); b.set_aspect("equal"); b.axis("off")
 
 fig.tight_layout()
-fig.savefig("../figures/fig0_schematic.pdf")
-print("written ../figures/fig0_schematic.pdf")
+fig.savefig(ROOT / "figures" / "fig0_schematic.pdf")
+print("written figures/fig0_schematic.pdf")
 
 
-## python fig0_schematic.py
+## python src/homogeneous/fig0_schematic.py
