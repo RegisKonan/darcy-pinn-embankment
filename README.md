@@ -88,10 +88,10 @@ The results in the table above use data generated with the same 1D Dupuit model 
 
 ## Next steps
 
-- [x] Data with permeability varying inside each zone, k(x), to test the PINN under model error (target: the equivalent harmonic-mean permeability).
-- [ ] Reference data from a 2D free-surface solver.
-- [ ] Uncertainty quantification: deep ensembles and MC dropout as baselines, then a Bayesian PINN with priors on log k.
-- [ ] Inclined bed.
+- [ ] More permeability fields (and other correlation lengths) for the PINN; the least-squares baselines already run over five fields.
+- [ ] Uncertainty quantification: deep ensembles as a first baseline, then a Bayesian PINN with priors on log k and a model-discrepancy term (a noise-only model stays overconfident under heterogeneity).
+- [ ] Reference data from a 2D free-surface solver, to test whether the interface result holds beyond 1D.
+- [ ] PINN for the inclined bed.
 
 ## Contact
 
