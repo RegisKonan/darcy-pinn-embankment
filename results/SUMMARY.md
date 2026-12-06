@@ -110,13 +110,32 @@ Total resistance error, PINN w_res = 1: +4.4, +2.1, +5.0, +2.6, +1.2 % (always o
 - Interface-only identification stays unbiased in all fields.
 - Overconfidence: in most cases the bias is 2 to 11 times the noise-only spread.
 
+### 2.5 One hundred fields (least squares only, `results_multifield_ls_het*_100fields.json`)
+
+Same protocol as 2.4 with field seeds 0-99 (20 noise seeds per field). Bias (%) of LS + BC across fields:
+
+| s = σ_logk | Mean k1 / k2 / k3 | Std across fields k1 / k2 / k3 | 5th-95th percentile, k1 | Fields with \|bias\| > 5 % (k1 / k2 / k3) |
+|---|---|---|---|---|
+| 0.1 | -0.6 / +0.2 / +0.1 | 7.3 / 1.6 / 2.3 | -10.0 to +12.7 | 51 / 0 / 4 % |
+| 0.3 | +1.5 / +0.7 / +1.4 | 26.7 / 4.8 / 7.1 | -27.7 to +52.1 | 87 / 32 / 47 % |
+
+Interface-only identification stays within 0.5 % in all 100 fields at both levels.
+
+- Averaged over fields the bias is close to zero, but for a given embankment it is usually not: at s = 0.3, k1 is
+  off by more than 5 % in 87 % of the fields. The field-to-field spread is 3 to 10 times the noise-only spread.
+- The five-field estimates of section 2.4 had the right order of magnitude (38 / 4 / 7 % at s = 0.3); 100 fields
+  give 27 / 5 / 7 %.
+- The PINN has not yet been run on these 100 fields.
+
 ## 3. Provisional conclusion
 
 Under intra-zone heterogeneity, the total resistance remains well determined, but its distribution
-across zones is biased, in a field-dependent way that the noise-only spread does not reveal. The
+across zones is biased, in a field-dependent way. The spread over repeated noisy data sets does not include
+this model error, so it underestimates the actual error when the model is misspecified. The
 physics-constrained PINN and a classical least-squares fit show the same biases, which suggests that
-they are associated with model representation error rather than with the neural network. Piezometers
-at the zone interfaces avoid this bias in 1D. An uncertainty model that only accounts for measurement
+they are associated with model representation error rather than with the neural network. In the 1D Dupuit
+model, piezometers exactly at the zone interfaces avoid this bias, because the interface heads depend only on
+k_eq there; this is not established for real embankments or 2D flow, where it must be tested. An uncertainty model that only accounts for measurement
 noise (including a Bayesian PINN without a discrepancy term) would remain overconfident.
 
 The weight of the physics residual plays two opposite roles. Against measurement noise (homogeneous zones), a
