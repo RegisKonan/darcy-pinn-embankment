@@ -72,6 +72,12 @@ def parse_args():
     p.add_argument("--seeds", type=int, default=20, help="number of runs (seeds 0..S-1)")
     p.add_argument("--adam", type=int, default=5000, help="Adam steps")
     p.add_argument("--lbfgs", type=int, default=5000, help="L-BFGS max iterations")
+    p.add_argument("--log-every", type=int, default=50,
+                   help="record the loss and its terms every N Adam steps / L-BFGS evaluations "
+                        "(stored in the JSON as 'history'); 0 = off")
+    p.add_argument("--n-val", type=int, default=5,
+                   help="validation piezometers per zone, NOT used for training (independent "
+                        "noise); 0 = off. Training data are unchanged by this option")
     p.add_argument("--out", type=str, default=str(ROOT / "results" / "results_pinn_torch_n.json"))
     a = p.parse_args()
     if len(a.lengths) != len(a.ks):
@@ -147,6 +153,39 @@ def make_data(P, rng):
     return data
 
 
+def true_surface(P, x):
+    return (P.site.h(x) if P.site is not None
+            else surface_layered(x, P.h0, P.hL, P.lengths, P.ks_true))
+
+
+def make_validation(P, seed):
+    """Validation piezometers between the training ones, with their own noise stream
+    (seed + 10000), so the training data are identical with or without validation."""
+    a = P.a
+    if a.n_val <= 0:
+        return None
+    frac = (np.arange(a.n_val) + 0.5) / a.n_val
+    x_val = np.concatenate([P.edges[i] * P.Ltot + frac * P.lengths[i] for i in range(P.n)])
+    rng = np.random.default_rng(10_000 + seed)
+    h_val = true_surface(P, x_val) + rng.normal(0, a.sigma, len(x_val))
+    x_fine = np.concatenate([np.linspace(P.edges[i] * P.Ltot, P.edges[i + 1] * P.Ltot, 201)[1:-1]
+                             for i in range(P.n)])
+    return {"x_val": x_val, "h_val": h_val, "x_fine": x_fine, "h_fine": true_surface(P, x_fine)}
+
+
+def predict_h(model, P, x):
+    """PINN free surface h(x) [m] at positions x [m] (each point evaluated in its own zone)."""
+    xi = np.asarray(x, float) / P.Ltot
+    z = zone_of(xi, P.edges)
+    h = np.empty(len(xi))
+    with torch.no_grad():
+        for i in range(P.n):
+            m = z == i
+            if m.any():
+                h[m] = np.array(model.H(i, t(xi[m])).reshape(-1).tolist()) * P.h0
+    return h
+
+
 # ----------------------------------------------------------------- model
 def subnet(hidden, layers):
     mods, width = [], 1
@@ -173,20 +212,30 @@ class ZonePINN(nn.Module):
         return H, dH
 
 
-def loss_fn(model, data, P):
+def loss_fn(model, data, P, terms=None):
+    """Total loss. If a dict is passed as `terms`, it receives the four weighted terms
+    (data, res, bc, int); the total is accumulated in the same order either way."""
     k = torch.exp(model.logk)
     loss = 0.0
     one = torch.ones(1, 1)
+    parts = {"data": 0.0, "res": 0.0, "bc": 0.0, "int": 0.0}
     for z in range(P.n):
         if len(data["xi"][z]):                                   # data misfit
-            loss = loss + W_DATA * torch.mean((model.H(z, data["xi"][z]) - data["H"][z]) ** 2)
+            v = W_DATA * torch.mean((model.H(z, data["xi"][z]) - data["H"][z]) ** 2)
+            loss = loss + v; parts["data"] += float(v)
         H, dH = model.H_and_dH(z, data["xc"][z])                 # Dupuit residual
-        loss = loss + P.a.w_res * torch.mean((k[z] * H * dH + P.q_hat) ** 2)
-    loss = loss + W_BC * (model.H(0, 0 * one) - 1.0).pow(2).sum()            # H(0) = 1
-    loss = loss + W_BC * (model.H(P.n - 1, one) - P.hL / P.h0).pow(2).sum()  # H(1) = hL/h0
+        v = P.a.w_res * torch.mean((k[z] * H * dH + P.q_hat) ** 2)
+        loss = loss + v; parts["res"] += float(v)
+    v = W_BC * (model.H(0, 0 * one) - 1.0).pow(2).sum()                      # H(0) = 1
+    loss = loss + v; parts["bc"] += float(v)
+    v = W_BC * (model.H(P.n - 1, one) - P.hL / P.h0).pow(2).sum()            # H(1) = hL/h0
+    loss = loss + v; parts["bc"] += float(v)
     for i in range(1, P.n):                                      # continuity at xi_i
         xi_i = float(P.edges[i]) * one
-        loss = loss + W_INT * (model.H(i - 1, xi_i) - model.H(i, xi_i)).pow(2).sum()
+        v = W_INT * (model.H(i - 1, xi_i) - model.H(i, xi_i)).pow(2).sum()
+        loss = loss + v; parts["int"] += float(v)
+    if terms is not None:
+        terms.update(parts)
     return loss
 
 
@@ -198,10 +247,19 @@ def train(P, seed):
     torch.manual_seed(seed)
     model = ZonePINN(P.n, a.hidden, a.layers)
 
+    history = []                                   # (phase, step, total, data, res, bc, int)
+    every = a.log_every
+
+    def log(phase, step, loss, terms):
+        history.append({"phase": phase, "step": step, "total": float(loss), **terms})
+
     opt = torch.optim.Adam(model.parameters(), lr=1e-3)
-    for _ in range(a.adam):
+    for step in range(a.adam):
         opt.zero_grad()
-        loss = loss_fn(model, data, P)
+        terms = {}
+        loss = loss_fn(model, data, P, terms)
+        if every and step % every == 0:
+            log("adam", step, loss, terms)
         loss.backward()
         opt.step()
 
@@ -209,16 +267,35 @@ def train(P, seed):
                             tolerance_grad=1e-12, tolerance_change=1e-15,
                             history_size=50, line_search_fn="strong_wolfe")
 
+    n_eval = [0]
+
     def closure():
         opt.zero_grad()
-        l = loss_fn(model, data, P)
+        terms = {}
+        l = loss_fn(model, data, P, terms)
+        if every and n_eval[0] % every == 0:
+            log("lbfgs", n_eval[0], l, terms)
+        n_eval[0] += 1
         l.backward()
         return l
     opt.step(closure)
+    st = opt.state[opt._params[0]]
+    lbfgs_info = {"iterations": int(st.get("n_iter", -1)), "evaluations": int(st.get("func_evals", n_eval[0]))}
 
-    final = loss_fn(model, data, P).item()
+    terms = {}
+    final = loss_fn(model, data, P, terms).item()
     k = np.array(torch.exp(model.logk).detach().tolist())
-    return k, final, data
+
+    # diagnostics: fit on the training piezometers, on unseen piezometers, and to the truth
+    diag = {"terms": terms, "lbfgs": lbfgs_info,
+            "rmse_train": float(np.sqrt(np.mean((predict_h(model, P, data["x_obs"]) - data["h_obs"])**2)))}
+    val = make_validation(P, seed)
+    if val is not None:
+        diag["rmse_val"] = float(np.sqrt(np.mean((predict_h(model, P, val["x_val"]) - val["h_val"])**2)))
+        diag["rmse_true"] = float(np.sqrt(np.mean((predict_h(model, P, val["x_fine"]) - val["h_fine"])**2)))
+    if every:
+        diag["history"] = history
+    return k, final, data, diag
 
 
 if __name__ == "__main__":
@@ -236,15 +313,19 @@ if __name__ == "__main__":
 
     runs = []
     for seed in range(a.seeds):
-        k, final, data = train(P, seed)
+        k, final, data, diag = train(P, seed)
         if seed == 0:
             print("piezometers per zone:", data["n_obs_zone"])
             for i, c in enumerate(data["n_obs_zone"]):
                 if c == 0:
                     print(f"  warning: no piezometer in zone {i + 1}; "
                           f"k_{i + 1} is constrained only through the discharge")
-        runs.append({"seed": seed, "k": k.tolist(), "loss": final})
-        print(f"seed {seed:2d}  k = " + "  ".join(f"{v:.4f}" for v in k) + f"   loss = {final:.2e}")
+        runs.append({"seed": seed, "k": k.tolist(), "loss": final, **diag})
+        msg = f"seed {seed:2d}  k = " + "  ".join(f"{v:.4f}" for v in k) + f"   loss = {final:.2e}"
+        msg += f"   rmse train {1000 * diag['rmse_train']:.1f} mm"
+        if "rmse_val" in diag:
+            msg += f" / val {1000 * diag['rmse_val']:.1f} / true {1000 * diag['rmse_true']:.1f} mm"
+        print(msg)
 
     K = np.array([r["k"] for r in runs])                     # shape (seeds, n)
     mean = K.mean(axis=0)
@@ -262,4 +343,13 @@ if __name__ == "__main__":
     R_t = float(np.sum(np.array(P.lengths) / np.array(P.k_target)))
     print(f"total resistance sum L_i/k_i = {R.mean():.4f} +/- {R.std(ddof=1) if len(R) > 1 else 0:.4f}"
           f"  (target {R_t:.4f}, error {100 * (R.mean() / R_t - 1):+.2f}%)")
+    tr = np.array([r["rmse_train"] for r in runs])
+    line = (f"fit (median over seeds): rmse train = {1000 * np.median(tr):.1f} mm")
+    if "rmse_val" in runs[0]:
+        va = np.array([r["rmse_val"] for r in runs]); tu = np.array([r["rmse_true"] for r in runs])
+        line += (f", rmse validation = {1000 * np.median(va):.1f} mm, rmse to the true surface = "
+                 f"{1000 * np.median(tu):.1f} mm  (noise sigma = {1000 * a.sigma:.1f} mm)")
+    print(line)
+    tm = {key: float(np.median([r["terms"][key] for r in runs])) for key in ("data", "res", "bc", "int")}
+    print("final loss terms (median): " + "  ".join(f"{key} {v:.2e}" for key, v in tm.items()))
     print(f"results written to {a.out}")

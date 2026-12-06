@@ -1,4 +1,4 @@
-# Summary of results (as of 5 December 2026)
+# Summary of results (as of 6 December 2026)
 
 Three-zone embankment unless stated otherwise: lengths 3 + 4 + 3 m, nominal k = (2, 0.5, 1) m/day,
 h0 = 6 m, hL = 1 m, discharge q known. PINN: one MLP per zone (1 hidden layer, 16 tanh units),
@@ -21,6 +21,39 @@ Biases are given in % of the target; "rel. std" is the spread over noise seeds.
 - Zone 1 (most permeable, 12 % of the resistance) is the least precise.
 - Moving piezometers to zone 1 (10-4-4) does not change the precision significantly (bootstrap).
 - The least-squares baseline gives the same picture (no bias, similar spread).
+
+### 1.1 Training diagnostics: convergence and over-fitting
+
+Runs with the loss history, the final loss terms and 5 validation piezometers per zone that are never
+used for training (`--log-every 50 --n-val 5`, now the defaults). Figures: `figures/results_n3_6-6-6_diag_training.pdf`
+and `figures/results_n2_check_training.pdf` (`src/diagnostics/plot_training.py`).
+
+- **Reproducibility.** The k of the diagnostic run are identical to the earlier 6-6-6 run (difference 0.0), and the
+  two-zone check gives k1 = 1.984 ± 0.097, k2 = 0.5005 ± 0.0039, as in the paper.
+- **Convergence.** Adam brings the loss from about 10² to 10⁻¹; L-BFGS then drops it quickly and the loss is flat
+  after about 750 evaluations. L-BFGS often reaches its 5000-iteration limit (11 of 20 runs, three zones) only
+  because its stopping tolerances (1e-12, 1e-15) are very strict; the loss no longer changes.
+- **Over-fitting.** Expected values without over-fitting (σ = 20 mm): about 19 mm on the training piezometers,
+  21 mm on the validation piezometers and 7 mm to the true surface.
+
+| Case | w_res | RMSE train | RMSE validation | RMSE true surface | Rel. std k1 / k2 / k3 | Bias k1 / k2 / k3 |
+|---|---|---|---|---|---|---|
+| 2 zones, 8 piezometers | 1 | 7.6 mm | 25.0 mm | 13.5 mm | 4.9 / 0.77 % | -0.8 / +0.1 % |
+| 3 zones, 6-6-6 | 1 | 15.1 mm | 21.3 mm | 10.1 mm | 3.7 / 0.84 / 1.0 % | +0.4 / -0.1 / +0.1 % |
+| 3 zones, 6-6-6 | 10 | 17.7 mm | 20.1 mm | 7.2 mm | 3.2 / 0.72 / 0.85 % | +0.5 / 0.0 / -0.1 % |
+| 3 zones, 6-6-6 | 100 | 18.4 mm | 20.1 mm | 6.1 mm | 3.0 / 0.69 / 0.84 % | +0.6 / 0.0 / -0.1 % |
+| LS + BC (reference) | — | | | | 2.6 / 0.68 / 0.86 % | |
+
+Medians over 20 seeds for the RMSE.
+
+- With the default weight (w_res = 1) the networks fit part of the measurement noise by violating the Dupuit
+  residual slightly: strongly with 8 piezometers (training error 7.6 mm against a noise of 20 mm), mildly with 18.
+- A larger residual weight removes the over-fitting (w_res = 100: all three errors at their expected values) and
+  brings the spread of k down to that of the least-squares baseline. **The physics term acts as a regulariser
+  against measurement noise.**
+- The estimates stay unbiased in every case: over-fitting costs precision, not accuracy.
+- With 20 seeds each standard deviation is itself uncertain by about 16 %; the conclusion rests on all metrics
+  moving together, not on one difference.
 
 ## 2. Heterogeneous zones (no inverse crime)
 
@@ -86,9 +119,16 @@ they are associated with model representation error rather than with the neural 
 at the zone interfaces avoid this bias in 1D. An uncertainty model that only accounts for measurement
 noise (including a Bayesian PINN without a discrepancy term) would remain overconfident.
 
+The weight of the physics residual plays two opposite roles. Against measurement noise (homogeneous zones), a
+strong weight is best: it removes over-fitting and gives the precision of the least-squares baseline. Against model
+error (heterogeneous zones), no weight is right: a strong weight fixes the total resistance but moves the bias onto
+the least identifiable zone, a weak weight protects that zone but biases the total resistance. In short, the physics
+weight acts as a regulariser against noise but cannot compensate for model error.
+
 ## 4. Limitations and next steps
 
 - 1D Dupuit model, synthetic data only; the interface result is exact in 1D and must be tested in 2D.
+- Recommended setting for homogeneous experiments: w_res = 100 (state it in the paper).
 - Five fields for the PINN; more fields and other correlation lengths are needed (cheap for least squares).
 - Next: deep ensembles as a first uncertainty baseline; then a Bayesian PINN with a model-discrepancy term;
   2D reference data.

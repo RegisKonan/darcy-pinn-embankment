@@ -10,6 +10,7 @@ src/
   homogeneous/     zones with constant k (data from the same model as the inversion)
   heterogeneous/   k varying inside each zone: baselines and model-error analysis
   verification/    checks of the analytic solutions and of the data generator
+  diagnostics/     training diagnostics of a PINN run (convergence, over-fitting)
 ```
 
 ## `core/`: shared modules and the main PINN
@@ -45,6 +46,12 @@ src/
 | `verify_analytic.py` | Analytic solutions against shooting solutions | `results/results_analytic.json`, `figures/fig1_layered.pdf`, `figures/fig2_inclined.pdf` |
 | `verify_heterogeneous.py` | Data generator: quadrature convergence, independent RK4 solution, field statistics, grid refinement of one realisation, interface continuity (NumPy only) | — (prints) |
 
+## `diagnostics/`: training diagnostics
+
+| Script | Role | Writes |
+|---|---|---|
+| `plot_training.py` | Loss and its four terms during training (one seed), and fit errors over all seeds: training piezometers, unseen validation piezometers, true surface, against the noise σ | `figures/<results name>_training.pdf` |
+
 ## The PINN (`core/pinn_inverse_torch_n.py`)
 
 - **Nondimensionalisation:** ξ = x/L, H = h/h0, q̂ = qL/h0² (reference k = 1 m/day). The Dupuit residual is kᵢ H H′ + q̂ = 0.
@@ -53,7 +60,8 @@ src/
 - **Loss:** data misfit at the piezometers (weight 100) + Dupuit residual at collocation points (weight `--w-res`, default 1) + reservoir levels H(0) = 1 and H(1) = hL/h0 (100) + continuity of H at the n − 1 interfaces (100).
 - **Training:** Adam (5000 steps, learning rate 1e-3), then L-BFGS (5000 iterations, strong Wolfe line search); H′ by `torch.autograd`.
 - **Data:** free surface at the piezometers + Gaussian noise (std `--sigma`); the discharge q is assumed measured. Each seed is a new noise realisation.
-- **Output (JSON):** settings, `k_true`, `k_target` (k_eq for heterogeneous data), `q_true`, `k_mean`, `k_std` and every run. The log also prints the total resistance Σ Lᵢ/kᵢ and its error.
+- **Output (JSON):** settings, `k_true`, `k_target` (k_eq for heterogeneous data), `q_true`, `k_mean`, `k_std` and every run. Each run also stores its final loss terms (`terms`), the L-BFGS iteration count (`lbfgs`), the loss history (`history`), and three fit errors on h: `rmse_train` (training piezometers), `rmse_val` (unseen validation piezometers) and `rmse_true` (to the true, noise-free surface). The log prints the total resistance Σ Lᵢ/kᵢ, the median fit errors against σ and the median loss terms.
+- **Reading the fit errors:** without over-fitting, `rmse_train` is slightly below σ, `rmse_val` slightly above σ and `rmse_true` well below σ.
 
 With the default arguments (2 zones, 8 piezometers), the results are identical, seed for seed, to `homogeneous/pinn_inverse_torch.py`.
 
@@ -75,6 +83,8 @@ With the default arguments (2 zones, 8 piezometers), the results are identical, 
 | `--ncol` | `60` | Collocation points per zone |
 | `--seeds` | `20` | Number of runs (noise seeds 0 to S − 1) |
 | `--adam`, `--lbfgs` | `5000`, `5000` | Adam steps and L-BFGS iterations |
+| `--log-every` | `50` | Record the loss and its four terms every N Adam steps / L-BFGS evaluations (`history` in the JSON); 0 = off |
+| `--n-val` | `5` | Validation piezometers per zone, not used for training (own noise stream, so training data are unchanged); 0 = off |
 | `--out` | `results/results_pinn_torch_n.json` | Output file |
 
 ## Heterogeneous data (`core/heterogeneous.py`)
