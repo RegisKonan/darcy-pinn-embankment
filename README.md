@@ -20,7 +20,7 @@ The slope of the free surface jumps at each interface by the ratio of the permea
 
 - One small MLP per zone (1 hidden layer, 16 tanh units) for the nondimensional free surface H(ξ) = h/h0.
 - The permeabilities are trainable parameters, learned as log k to keep them positive.
-- Loss: data misfit at the piezometers + Dupuit residual at collocation points + boundary conditions + continuity of h at the interfaces.
+- Loss: data misfit at the piezometers (weight 100) + Dupuit residual at collocation points (weight w_res, set with `--w-res`; default 1) + boundary conditions (100) + continuity of h at the interfaces (100). The residual weight sets the balance between fitting the data and obeying the physics; its effect is studied in [`results/SUMMARY.md`](results/SUMMARY.md).
 - Training: Adam (5000 steps), then L-BFGS.
 - Synthetic data: analytic solution + Gaussian noise of standard deviation σ on h; each run uses a different noise seed.
 - Baseline: linear least squares on h² (exact for this model).
