@@ -128,7 +128,8 @@ weight acts as a regulariser against noise but cannot compensate for model error
 ## 4. Limitations and next steps
 
 - 1D Dupuit model, synthetic data only; the interface result is exact in 1D and must be tested in 2D.
-- Recommended setting for homogeneous experiments: w_res = 100 (state it in the paper).
+- Homogeneous zones (inverse crime): experiments are complete and stay in the paper as verification only; report w_res = 100 (no over-fitting, least-squares precision) and mention the over-fitting at w_res = 1.
+- Heterogeneous zones (core of the paper): run both w_res = 1 and w_res = 100, since their trade-off is a main result; if computing time is limited, use w_res = 100 as the main setting (physically consistent, matches the least-squares baseline) and w_res = 1 as a sensitivity study on a few fields.
 - Five fields for the PINN; more fields and other correlation lengths are needed (cheap for least squares).
 - Next: deep ensembles as a first uncertainty baseline; then a Bayesian PINN with a model-discrepancy term;
   2D reference data.
