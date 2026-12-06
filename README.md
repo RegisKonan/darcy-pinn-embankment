@@ -1,6 +1,6 @@
 # Physics-informed neural networks for permeability identification in zoned embankments
 
-**Status: work in progress** (Regis Djaha, 2026)
+> **Work in progress — unpublished research.** © 2026 Regis Djaha. All rights reserved; see [LICENSE](LICENSE). Please do not reuse or cite without contacting the author.
 
 This repository studies an inverse problem: recovering the permeabilities of the zones of an embankment from noisy piezometer measurements of the free surface. It builds on my AIMS Rwanda essay, [Application of Darcy's law in a 2D porous embankment](https://github.com/RegisKonan/AIMS_master_embankment).
 
@@ -88,7 +88,7 @@ The results in the table above use data generated with the same 1D Dupuit model 
 
 ## Next steps
 
-- [ ] More permeability fields (and other correlation lengths) for the PINN; the least-squares baselines already run over five fields.
+- [ ] More permeability fields (and other correlation lengths) for the PINN; the least-squares baselines already run over 100 fields.
 - [ ] Uncertainty quantification: deep ensembles as a first baseline, then a Bayesian PINN with priors on log k and a model-discrepancy term (a noise-only model stays overconfident under heterogeneity).
 - [ ] Reference data from a 2D free-surface solver, to test whether the interface result holds beyond 1D.
 - [ ] PINN for the inclined bed.
